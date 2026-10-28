@@ -287,19 +287,49 @@ ProcessMessage MoireSensorModule::handleReceived(const meshtastic_MeshPacket &mp
              "lux=%.2f  pulse=%.0f  bat=%d%%",
              payload.nodeId, payload.temperature, payload.humidity, payload.lux, payload.pulseCount, payload.batteryPercentage);
 
+
 #ifdef MOIRE_GATEWAY
-    // If you add a new version, simply use this same format with new sensor IDs
+    // Get the number of relay hops taken by this packet.
+    // A negative value indicates an unknown hop count.
+    const int8_t hopsAway = getHopsAway(mp);
+
+    // Keep the existing sensor message format and add hopCount.
     switch (payload.nodeVersion) {
     case (MOIRE_BOARD_2026):
         Serial.printf("Node version 1 detected\r\n");
-        Serial.printf("MESSAGE:{\"nodeId\": \"0x%08x\",\"sensors\": "
-                      "[\"0\",\"1\",\"2\",\"3\",\"4\"],"
-                      "\"messages\": [[%.0f,%.2f,%.2f,%.2f,%d]]}\r\n",
-                      payload.nodeId, payload.pulseCount, payload.temperature, payload.humidity, payload.lux,
-                      payload.batteryPercentage);
+
+        if (hopsAway >= 0) {
+            Serial.printf(
+                "MESSAGE:{\"nodeId\":\"0x%08x\","
+                "\"sensors\":[\"0\",\"1\",\"2\",\"3\",\"4\"],"
+                "\"messages\":[[%.0f,%.2f,%.2f,%.2f,%d]],"
+                "\"hopCount\":%d}\r\n",
+                payload.nodeId,
+                payload.pulseCount,
+                payload.temperature,
+                payload.humidity,
+                payload.lux,
+                payload.batteryPercentage,
+                (int)hopsAway
+            );
+        } else {
+            Serial.printf(
+                "MESSAGE:{\"nodeId\":\"0x%08x\","
+                "\"sensors\":[\"0\",\"1\",\"2\",\"3\",\"4\"],"
+                "\"messages\":[[%.0f,%.2f,%.2f,%.2f,%d]],"
+                "\"hopCount\":null}\r\n",
+                payload.nodeId,
+                payload.pulseCount,
+                payload.temperature,
+                payload.humidity,
+                payload.lux,
+                payload.batteryPercentage
+            );
+        }
         break;
     }
 #endif
+
 
 #ifdef MOIRE_ROUTER
     LOG_INFO("Moire Router: 0x%08x T=%.1fC H=%.0f%% lux=%.0f M=%.0f bat=%d%%", payload.nodeId, payload.temperature,
