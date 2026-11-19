@@ -292,11 +292,17 @@ ProcessMessage MoireSensorModule::handleReceived(const meshtastic_MeshPacket &mp
     switch (payload.nodeVersion) {
     case (MOIRE_BOARD_2026):
         Serial.printf("Node version 1 detected\r\n");
-        Serial.printf("MESSAGE:{\"nodeId\": \"0x%08x\",\"sensors\": "
-                      "[\"0\",\"1\",\"2\",\"3\",\"4\"],"
-                      "\"messages\": [[%.0f,%.2f,%.2f,%.2f,%d]]}\r\n",
-                      payload.nodeId, payload.pulseCount, payload.temperature, payload.humidity, payload.lux,
-                      payload.batteryPercentage);
+        // Serial.printf("MESSAGE:{\"nodeId\": \"0x%08x\",\"sensors\": "
+        //               "[\"0\",\"1\",\"2\",\"3\",\"4\"],"
+        //               "\"messages\": [[%.0f,%.2f,%.2f,%.2f,%d]]}\r\n",
+        //               payload.nodeId, payload.pulseCount, payload.temperature, payload.humidity, payload.lux,
+        //               payload.batteryPercentage);
+        Serial.printf("MESSAGE:{\"eventId\":\"%08x-%08x\",\"nodeId\": \"0x%08x\",\"sensors\": "
+              "[\"0\",\"1\",\"2\",\"3\",\"4\"],"
+              "\"messages\": [[%.0f,%.2f,%.2f,%.2f,%d]]}\r\n",
+              (unsigned int)mp.from, (unsigned int)mp.id, (unsigned int)payload.nodeId,
+              payload.pulseCount, payload.temperature, payload.humidity, payload.lux,
+              payload.batteryPercentage);
         break;
     }
 #endif
