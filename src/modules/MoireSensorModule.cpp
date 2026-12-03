@@ -1,5 +1,8 @@
 #include "configuration.h"
-
+// Include the gateway message queue for buffering outgoing sensor messages.
+#ifdef MOIRE_GATEWAY
+#include "MoireMessageQueue.h"
+#endif
 #if defined(MOIRE_GATEWAY) || defined(MOIRE_MOISTURE_SENSOR) || defined(MOIRE_ROUTER)
 
 #include "../PowerStatus.h"
@@ -287,23 +290,62 @@ ProcessMessage MoireSensorModule::handleReceived(const meshtastic_MeshPacket &mp
              "lux=%.2f  pulse=%.0f  bat=%d%%",
              payload.nodeId, payload.temperature, payload.humidity, payload.lux, payload.pulseCount, payload.batteryPercentage);
 
+// #ifdef MOIRE_GATEWAY
+//     // If you add a new version, simply use this same format with new sensor IDs
+//     switch (payload.nodeVersion) {
+//     case (MOIRE_BOARD_2026):
+//         Serial.printf("Node version 1 detected\r\n");
+//         // Serial.printf("MESSAGE:{\"nodeId\": \"0x%08x\",\"sensors\": "
+//         //               "[\"0\",\"1\",\"2\",\"3\",\"4\"],"
+//         //               "\"messages\": [[%.0f,%.2f,%.2f,%.2f,%d]]}\r\n",
+//         //               payload.nodeId, payload.pulseCount, payload.temperature, payload.humidity, payload.lux,
+//         //               payload.batteryPercentage);
+//         Serial.printf("MESSAGE:{\"eventId\":\"%08x-%08x\",\"nodeId\": \"0x%08x\",\"sensors\": "
+//               "[\"0\",\"1\",\"2\",\"3\",\"4\"],"
+//               "\"messages\": [[%.0f,%.2f,%.2f,%.2f,%d]]}\r\n",
+//               (unsigned int)mp.from, (unsigned int)mp.id, (unsigned int)payload.nodeId,
+//               payload.pulseCount, payload.temperature, payload.humidity, payload.lux,
+//               payload.batteryPercentage);
+//         break;
+//     }
+// #endif
 #ifdef MOIRE_GATEWAY
-    // If you add a new version, simply use this same format with new sensor IDs
+    // Process supported sensor packet versions and prepare them for delivery to the NUC server through the gateway's message queue.
     switch (payload.nodeVersion) {
-    case (MOIRE_BOARD_2026):
-        Serial.printf("Node version 1 detected\r\n");
-        // Serial.printf("MESSAGE:{\"nodeId\": \"0x%08x\",\"sensors\": "
-        //               "[\"0\",\"1\",\"2\",\"3\",\"4\"],"
-        //               "\"messages\": [[%.0f,%.2f,%.2f,%.2f,%d]]}\r\n",
-        //               payload.nodeId, payload.pulseCount, payload.temperature, payload.humidity, payload.lux,
-        //               payload.batteryPercentage);
-        Serial.printf("MESSAGE:{\"eventId\":\"%08x-%08x\",\"nodeId\": \"0x%08x\",\"sensors\": "
-              "[\"0\",\"1\",\"2\",\"3\",\"4\"],"
-              "\"messages\": [[%.0f,%.2f,%.2f,%.2f,%d]]}\r\n",
-              (unsigned int)mp.from, (unsigned int)mp.id, (unsigned int)payload.nodeId,
-              payload.pulseCount, payload.temperature, payload.humidity, payload.lux,
-              payload.batteryPercentage);
+    case (MOIRE_BOARD_2026): {
+        char eventId[32];
+        char message[256];
+
+        // Generate a unique event ID using the originating node number and Meshtastic packet ID.
+        // This identifier is used to match server acknowledgments to their corresponding queued messages.
+        snprintf(eventId, sizeof(eventId), "%08x-%08x",
+                 (unsigned int)mp.from, (unsigned int)mp.id);
+
+        // Build the JSON message containing the sensor readings and the gateway packet reception timestamp.
+        // Using mp.rx_time preserves when the gateway received the packet rather than when the NUC server eventually processes it.
+        snprintf(message, sizeof(message),
+                 "MESSAGE:{\"eventId\":\"%s\",\"time\":%u,\"nodeId\":\"0x%08x\",\"sensors\":"
+                 "[\"0\",\"1\",\"2\",\"3\",\"4\"],"
+                 "\"messages\":[[%.0f,%.2f,%.2f,%.2f,%d]]}",
+                 eventId, (unsigned int)mp.rx_time,
+                 (unsigned int)payload.nodeId,
+                 payload.pulseCount, payload.temperature,
+                 payload.humidity, payload.lux,
+                 payload.batteryPercentage);
+
+        // Store the complete serialized message in the gateway's RAM queue.
+        // The queue handles serial transmission and retransmission until the NUC server returns an acknowledgment for this event ID.
+        if (moireMessageQueue) {
+            if (!moireMessageQueue->enqueue(eventId, message)) {
+                LOG_ERROR("MoireSensor: failed to queue event %s", eventId);
+            }
+        } else {
+            // Report an initialization failure instead of attempting to transmit a message without an available queue.
+            LOG_ERROR("MoireSensor: message queue not initialized");
+        }
+
         break;
+    }
     }
 #endif
 

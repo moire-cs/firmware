@@ -62,6 +62,14 @@ class StreamAPI : public PhoneAPI
     int32_t readStream();
     int32_t readStream(const char *buf, uint16_t bufLen);
     int32_t handleRecStream(const char *buf, uint16_t bufLen);
+    #ifdef MOIRE_GATEWAY
+      // Tracks incoming server acknowledgments so acknowledged messages can be removed from the gateway's message queue.
+      char ackBuffer[32] = {};
+      size_t ackBufferLength = 0;
+
+      bool processAckByte(uint8_t c);
+      bool ackInProgress = false;
+    #endif
 
     /**
      * call getFromRadio() and deliver encapsulated packets to the Stream

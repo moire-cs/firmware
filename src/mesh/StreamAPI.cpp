@@ -3,11 +3,83 @@
 #include "RTC.h"
 #include "Throttle.h"
 #include "configuration.h"
+#ifdef MOIRE_GATEWAY
+#include "modules/MoireMessageQueue.h"
+#endif
 
 #define START1 0x94
 #define START2 0xc3
 #define HEADER_LEN 4
+#ifdef MOIRE_GATEWAY
 
+// Validate hexadecimal characters used in server acknowledgment event IDs.
+static bool isHexCharacter(uint8_t c)
+{
+    return (c >= '0' && c <= '9') ||
+           (c >= 'a' && c <= 'f') ||
+           (c >= 'A' && c <= 'F');
+}
+
+// Collect and validate server acknowledgments received over the serial
+// connection, removing the corresponding message from the queue when valid.
+bool StreamAPI::processAckByte(uint8_t c)
+{
+    // Only begin collecting a response when it starts with 'A'.
+    if (!ackInProgress) {
+        if (c != 'A')
+            return false;
+
+        ackInProgress = true;
+        ackBufferLength = 0;
+        ackBuffer[ackBufferLength++] = 'A';
+        return true;
+    }
+
+    // A binary Meshtastic packet should go back to the normal parser.
+    if (c == START1) {
+        ackInProgress = false;
+        ackBufferLength = 0;
+        return false;
+    }
+
+    // Ignore carriage returns; the server normally sends just '\n'.
+    if (c == '\r')
+        return true;
+
+    if (c == '\n') {
+        ackBuffer[ackBufferLength] = '\0';
+
+        bool valid = ackBufferLength == 21 &&
+                     memcmp(ackBuffer, "ACK:", 4) == 0 &&
+                     ackBuffer[12] == '-';
+
+        for (size_t i = 4; valid && i < 21; i++) {
+            if (i != 12 && !isHexCharacter(ackBuffer[i]))
+                valid = false;
+        }
+
+        if (valid && moireMessageQueue) {
+            moireMessageQueue->acknowledge(&ackBuffer[4]);
+        }
+
+        ackInProgress = false;
+        ackBufferLength = 0;
+        return true;
+    }
+
+    // Reject non-printable characters and prevent buffer overflow.
+    if (c < 0x20 || c > 0x7e ||
+        ackBufferLength >= sizeof(ackBuffer) - 1) {
+        ackInProgress = false;
+        ackBufferLength = 0;
+        return false;
+    }
+
+    ackBuffer[ackBufferLength++] = (char)c;
+    return true;
+}
+
+#endif // MOIRE_GATEWAY
 int32_t StreamAPI::runOncePart()
 {
     auto result = readStream();
@@ -122,6 +194,11 @@ int32_t StreamAPI::readStream()
                        // arduino
 
             uint8_t c = (uint8_t)cInt;
+            #ifdef MOIRE_GATEWAY
+                // Check for server acknowledgments before passing incoming bytes to the normal Meshtastic packet parser.
+                if (rxPtr == 0 && processAckByte(c))
+                    continue;
+            #endif
 
             // Use the read pointer for a little state machine, first look for framing, then length bytes, then payload
             size_t ptr = rxPtr;

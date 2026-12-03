@@ -1,4 +1,5 @@
 #include "configuration.h"
+#include <new>
 #if !MESHTASTIC_EXCLUDE_INPUTBROKER
 #include "buzz/BuzzerFeedbackThread.h"
 #include "modules/SystemCommandsModule.h"
@@ -112,6 +113,10 @@
 #include "modules/MoireWakeupModule.h"
 MoireWakeupModule *moireWakeupModule;
 MoireSensorModule *moireSensorModule;
+#endif
+// Include the message queue implementation only when building gateway firmware.
+#ifdef MOIRE_GATEWAY
+#include "modules/MoireMessageQueue.h"
 #endif
 /**
  * Create module instances here.  If you are adding a new module, you must 'new'
@@ -269,6 +274,15 @@ void setupModules()
 #endif
 #if defined(MOIRE_GATEWAY) || defined(MOIRE_MOISTURE_SENSOR) || defined(MOIRE_ROUTER)
     moireWakeupModule = new MoireWakeupModule();
+#ifdef MOIRE_GATEWAY
+    // Initialize the gateway's message queue before the sensor module begins
+    // generating messages, allowing outgoing sensor events to be cached in RAM.
+    moireMessageQueue = new (std::nothrow) MoireMessageQueue();
+
+    if (!moireMessageQueue) {
+        LOG_ERROR("MoireQueue: failed to allocate queue memory");
+    }
+#endif
     moireSensorModule = new MoireSensorModule();
 #endif
     // NOTE! This module must be added LAST because it likes to check for replies
